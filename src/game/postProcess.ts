@@ -90,7 +90,7 @@ export function createPostProcessPipeline(
   composer.addPass(renderPass);
 
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+    new THREE.Vector2(Math.max(1, Math.floor(width / 3)), Math.max(1, Math.floor(height / 3))),
     0.34, // crisp eerie cold glow halo limited strictly to emissive fluorescent tubes & exit signs
     0.46,
     0.95,
@@ -106,7 +106,7 @@ export function createPostProcessPipeline(
     bloomPass,
     resize: (w: number, h: number) => {
       composer.setSize(w, h);
-      bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+      bloomPass.resolution.set(Math.max(1, Math.floor(w / 3)), Math.max(1, Math.floor(h / 3)));
     },
     updateUniforms: (elapsed: number, anomaly: number, blackout: number) => {
       gradePass.uniforms.uTime.value = elapsed;

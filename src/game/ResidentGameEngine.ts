@@ -167,9 +167,15 @@ export class ResidentGameEngine {
   private yaw = Math.PI; // looking toward +Z (Lobby interior + Stairwell!)
   private pitch = -0.04;
   private bobTime = 0;
+  private bobStrength = 0;
+  private velX = 0;
+  private velZ = 0;
   private footstepAccum = 0;
   private flashlightOn = true;
   private battery = 1.0;
+  private culledPointLights: Array<{ light: THREE.PointLight; worldY: number }> = [];
+  private lastLightCullY = Number.NaN;
+  private lastHudSignature = '';
 
   // Input state
   private keys = new Set<string>();
@@ -210,7 +216,7 @@ export class ResidentGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.settings.brightness;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(width, height);
@@ -254,6 +260,8 @@ export class ResidentGameEngine {
     this.materials = createMaterialLibrary(this.textures, maxAniso);
     this.world = buildApartmentWorld(this.materials, maxAniso);
     this.scene.add(this.world.root);
+    this.world.root.updateMatrixWorld(true);
+    this.collectCulledLightsAndTrimShadows();
     this.customGltfGroup.name = 'Custom_Blender_Assets';
     this.scene.add(this.customGltfGroup);
     // Keep only the unified Water Tower / Rooftop key (on 4F shoe cabinet)
@@ -326,6 +334,7 @@ export class ResidentGameEngine {
     const height = Math.max(1, this.mount.clientHeight || window.innerHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(width, height);
     this.postProcess?.resize(width, height);
   };
@@ -688,6 +697,11 @@ export class ResidentGameEngine {
     this.activeEndingId = null;
     this.audio.stopVoice();
     this.playTimeSeconds = 0;
+    this.velX = 0;
+    this.velZ = 0;
+    this.bobStrength = 0;
+    this.lastLightCullY = Number.NaN;
+    this.lastHudSignature = '';
 
     try {
       this.ngPlusCycle = window.localStorage.getItem(NG_PLUS_STORAGE_KEY) === '1';
@@ -1566,6 +1580,9 @@ export class ResidentGameEngine {
       }
     }
 
+    // Per-floor PointLight culling relative to active camera height
+    this.updateLightCulling(this.camera.position.y);
+
     // Render frame
     const anomalyNum = this.anomalyStage / 3;
     const blackout = Math.max(this.anomaly.getBlackoutAmount(), this.wtFadeAlpha);
@@ -1895,25 +1912,43 @@ export class ResidentGameEngine {
         : 1.0;
     const speed = (sprinting ? 4.35 : 2.65) * loopDrag;
 
-    let dx = _fwd.x * moveForward + _right.x * moveSide;
-    let dz = _fwd.z * moveForward + _right.z * moveSide;
-    const mag = Math.hypot(dx, dz);
+    let targetVx = _fwd.x * moveForward + _right.x * moveSide;
+    let targetVz = _fwd.z * moveForward + _right.z * moveSide;
+    const mag = Math.hypot(targetVx, targetVz);
     if (mag > 0.001) {
       const analogScale = Math.min(1, mag);
-      dx = (dx / mag) * speed * analogScale * dt;
-      dz = (dz / mag) * speed * analogScale * dt;
+      targetVx = (targetVx / mag) * speed * analogScale;
+      targetVz = (targetVz / mag) * speed * analogScale;
+    } else {
+      targetVx = 0;
+      targetVz = 0;
     }
-
-    const res = resolvePlayerMovement(this.playerX, this.playerY, this.playerZ, dx, dz, this.colliders);
-    this.playerX = res.x;
-    this.playerY = THREE.MathUtils.damp(this.playerY, res.y, 16, dt);
-    this.playerZ = res.z;
-    this.zone = res.zoneId;
 
     // Freeze horizontal movement only during the short pure-black Loop 4 narrative bridge
     if (this.loop4BlackoutPhase === 'dark') {
+      this.velX = 0;
+      this.velZ = 0;
+      this.bobStrength = THREE.MathUtils.damp(this.bobStrength, 0, 12, dt);
       return;
     }
+
+    // Smooth acceleration & crisp deceleration so starting/stopping feels natural
+    const accelLambda = mag > 0.001 ? 16 : 14;
+    this.velX = THREE.MathUtils.damp(this.velX, targetVx, accelLambda, dt);
+    this.velZ = THREE.MathUtils.damp(this.velZ, targetVz, accelLambda, dt);
+    if (mag <= 0.001 && Math.hypot(this.velX, this.velZ) < 0.01) {
+      this.velX = 0;
+      this.velZ = 0;
+    }
+
+    const dx = this.velX * dt;
+    const dz = this.velZ * dt;
+
+    const res = resolvePlayerMovement(this.playerX, this.playerY, this.playerZ, dx, dz, this.colliders);
+    this.playerX = res.x;
+    this.playerY = THREE.MathUtils.damp(this.playerY, res.y, 14, dt);
+    this.playerZ = res.z;
+    this.zone = res.zoneId;
 
     // Permanently engage the Water Tower infinite loop once the player physically enters the stairwell
     if (
@@ -1939,7 +1974,9 @@ export class ResidentGameEngine {
       this.beginWaterTowerLoopReturn('main_stair');
     }
 
-    // Gentle head-bob & synchronized footstep audio
+    // Gentle head-bob with smooth damping back to eye level on stop
+    const targetBob = res.moved ? Math.min(1, Math.hypot(this.velX, this.velZ) / 2.2) : 0;
+    this.bobStrength = THREE.MathUtils.damp(this.bobStrength, targetBob, 10, dt);
     if (res.moved) {
       const freq = sprinting ? 11.5 : 7.8;
       this.bobTime += dt * freq;
@@ -1948,15 +1985,51 @@ export class ResidentGameEngine {
         this.footstepAccum = 0;
         this.audio.playFootstep(res.surface, sprinting);
       }
-    } else {
-      this.bobTime = 0;
     }
 
     this.syncCameraTransform();
   }
 
+  private collectCulledLightsAndTrimShadows() {
+    const tmp = new THREE.Vector3();
+    const box = new THREE.Box3();
+    const size = new THREE.Vector3();
+    this.culledPointLights = [];
+    this.world.root.traverse((obj) => {
+      if ((obj as THREE.PointLight).isPointLight) {
+        const light = obj as THREE.PointLight;
+        if (light === this.world.tvGlowLight) return;
+        light.getWorldPosition(tmp);
+        this.culledPointLights.push({ light, worldY: tmp.y });
+      } else if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.castShadow && mesh.geometry) {
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          if (mesh.geometry.boundingBox) {
+            box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+            box.getSize(size);
+            // Skip shadow casting on very small static props to cut shadow-map draw calls
+            if (Math.max(size.x, size.y, size.z) < 0.65) {
+              mesh.castShadow = false;
+            }
+          }
+        }
+      }
+    });
+  }
+
+  private updateLightCulling(refY: number) {
+    if (Math.abs(refY - this.lastLightCullY) < 0.15) return;
+    this.lastLightCullY = refY;
+    const maxVerticalDist = 6.6;
+    for (let i = 0; i < this.culledPointLights.length; i++) {
+      const entry = this.culledPointLights[i];
+      entry.light.visible = Math.abs(entry.worldY - refY) <= maxVerticalDist;
+    }
+  }
+
   private syncCameraTransform() {
-    const bobOffset = Math.sin(this.bobTime) * 0.032;
+    const bobOffset = Math.sin(this.bobTime) * 0.032 * this.bobStrength;
     this.camera.position.set(this.playerX, this.playerY + EYE_HEIGHT + bobOffset, this.playerZ);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
@@ -2150,6 +2223,36 @@ export class ResidentGameEngine {
   private pushHud(force: boolean) {
     const now = performance.now();
     if (!force && now - this.lastHudPush < 110) return;
+
+    const objective = this.getCurrentObjective();
+    const batteryPct = Math.round(this.battery * 100);
+    const timeSec = Math.floor(this.playTimeSeconds);
+    const signature = [
+      this.phase,
+      this.chapter,
+      this.zone,
+      objective,
+      this.hoveredLabel ?? '',
+      this.hoveredEnabled ? 1 : 0,
+      this.flashlightOn ? 1 : 0,
+      batteryPct,
+      this.anomalyStage,
+      this.subtitle ?? '',
+      this.speaker ?? '',
+      this.pointerLocked ? 1 : 0,
+      this.docsCollected.size,
+      this.keysCollected.size,
+      this.hasAllKeyClues() ? 1 : 0,
+      this.ngPlusCycle ? 1 : 0,
+      this.activeDocId ?? '',
+      this.rosterMode,
+      this.activeEndingId ?? '',
+      this.phase === 'ending' ? timeSec : 0,
+      this.notification ?? '',
+    ].join('|');
+
+    if (!force && signature === this.lastHudSignature) return;
+    this.lastHudSignature = signature;
     this.lastHudPush = now;
 
     const activeDoc =
@@ -2167,7 +2270,7 @@ export class ResidentGameEngine {
       chapterTitle: CHAPTER_TITLES[this.chapter],
       zone: this.zone,
       zoneLabel: ZONE_LABELS[this.zone],
-      objective: this.getCurrentObjective(),
+      objective,
       promptLabel: this.hoveredLabel,
       promptEnabled: this.hoveredEnabled,
       flashlightOn: this.flashlightOn,
@@ -2183,7 +2286,7 @@ export class ResidentGameEngine {
       activeDoc,
       activeEnding: this.activeEndingId ? ENDINGS[this.activeEndingId] : null,
       endingDocsCount: this.docsCollected.size,
-      endingTimeSeconds: Math.floor(this.playTimeSeconds),
+      endingTimeSeconds: timeSec,
       notification: this.notification,
     });
   }

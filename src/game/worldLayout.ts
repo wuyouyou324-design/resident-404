@@ -1,6 +1,6 @@
 import type { BoxCollider, WalkableZone, ZoneId } from './types';
 
-export const PLAYER_RADIUS = 0.28;
+export const PLAYER_RADIUS = 0.24;
 export const EYE_HEIGHT = 1.64;
 export const FLOOR_HEIGHT = 3.6;
 export const Y_1F = -7.2;
@@ -572,17 +572,56 @@ export function resolvePlayerMovement(
   // Try X axis
   const tryX = nextX + dx;
   const hitX = findWalkableAt(tryX, nextZ, nextY);
+  let movedX = false;
   if (hitX && !isBlockedByBox(tryX, hitX.y, nextZ)) {
     nextX = tryX;
     nextY = hitX.y;
+    movedX = Math.abs(dx) > 1e-6;
   }
 
   // Try Z axis
   const tryZ = nextZ + dz;
   const hitZ = findWalkableAt(nextX, tryZ, nextY);
+  let movedZ = false;
   if (hitZ && !isBlockedByBox(nextX, hitZ.y, tryZ)) {
     nextZ = tryZ;
     nextY = hitZ.y;
+    movedZ = Math.abs(dz) > 1e-6;
+  }
+
+  // Gentle corner-slide nudge when brushing straight into a narrow doorframe or table corner
+  const slideMag = Math.hypot(dx, dz);
+  if (slideMag > 0.0005 && !movedX && !movedZ) {
+    const nudge = Math.min(0.09, slideMag * 0.65);
+    if (Math.abs(dz) >= Math.abs(dx)) {
+      for (const dir of [-1, 1] as const) {
+        const probeX = nextX + dir * 0.14;
+        const probeHit = findWalkableAt(probeX, tryZ, nextY);
+        if (probeHit && !isBlockedByBox(probeX, probeHit.y, tryZ)) {
+          const stepX = nextX + dir * nudge;
+          const stepHit = findWalkableAt(stepX, nextZ, nextY);
+          if (stepHit && !isBlockedByBox(stepX, stepHit.y, nextZ)) {
+            nextX = stepX;
+            nextY = stepHit.y;
+            break;
+          }
+        }
+      }
+    } else {
+      for (const dir of [-1, 1] as const) {
+        const probeZ = nextZ + dir * 0.14;
+        const probeHit = findWalkableAt(tryX, probeZ, nextY);
+        if (probeHit && !isBlockedByBox(tryX, probeHit.y, probeZ)) {
+          const stepZ = nextZ + dir * nudge;
+          const stepHit = findWalkableAt(nextX, stepZ, nextY);
+          if (stepHit && !isBlockedByBox(nextX, stepHit.y, stepZ)) {
+            nextZ = stepZ;
+            nextY = stepHit.y;
+            break;
+          }
+        }
+      }
+    }
   }
 
   const finalSample = findWalkableAt(nextX, nextZ, nextY);
