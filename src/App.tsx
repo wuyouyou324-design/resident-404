@@ -121,6 +121,8 @@ export default function App() {
           activeDoc={hud.activeDoc}
           collectedIds={hud.docsCollected}
           onSelect={(id) => engineRef.current?.selectDocument(id)}
+          onPlayTape={(id) => engineRef.current?.playTapeDoc(id)}
+          onStopTape={() => engineRef.current?.stopTapeVoice()}
           onClose={() => engineRef.current?.closeModal()}
         />
       )}

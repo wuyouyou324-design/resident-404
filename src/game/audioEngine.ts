@@ -16,6 +16,27 @@ const _camFwd = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
 const _fixPos = new THREE.Vector3();
 
+export type VoiceClipId =
+  | 'chen_ch1'
+  | 'chen_ch2'
+  | 'chen_ch3'
+  | 'chen_ch4'
+  | 'chen_ch5'
+  | 'grandma_tape_1998'
+  | 'grandma_rooftop_tape'
+  | 'grandma_loop4';
+
+const VOICE_CLIP_PATHS: Record<VoiceClipId, string> = {
+  chen_ch1: '/audio/chen_ch1.wav',
+  chen_ch2: '/audio/chen_ch2.wav',
+  chen_ch3: '/audio/chen_ch3.wav',
+  chen_ch4: '/audio/chen_ch4.wav',
+  chen_ch5: '/audio/chen_ch5.wav',
+  grandma_tape_1998: '/audio/grandma_tape_1998.wav',
+  grandma_rooftop_tape: '/audio/grandma_rooftop_tape.wav',
+  grandma_loop4: '/audio/grandma_loop4.wav',
+};
+
 /**
  * Facade over the centralized 3D Spatial `AudioManager`.
  *
@@ -28,6 +49,11 @@ export class HorrorAudioEngine {
   public readonly manager = new AudioManager();
 
   private readonly fixtureIds = new WeakMap<FluorescentFixture, number>();
+  private readonly voiceBufferCache = new Map<VoiceClipId, AudioBuffer>();
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoiceId: VoiceClipId | null = null;
+  private activeVoiceNodes: AudioNode[] = [];
+  private activeVoiceSeq = 0;
   private nextFixtureId = 1;
   private phoneTimer = 0;
   private ringingActive = false;
@@ -753,7 +779,146 @@ export class HorrorAudioEngine {
     this.cleanupAfter([osc, filter, g], 1250);
   }
 
+  /** Play a pre-generated voice line routed through the SFX bus */
+  public playVoice(
+    id: VoiceClipId,
+    options?: {
+      cassette?: boolean;
+      distant?: boolean;
+      delaySec?: number;
+      gain?: number;
+      onEnded?: () => void;
+    },
+  ) {
+    this.stopVoice();
+    const seq = ++this.activeVoiceSeq;
+    const ctx = this.manager.getContext();
+    const bus = this.manager.getBus('sfx');
+    if (!ctx || !bus) return;
+
+    const startPlayback = (buffer: AudioBuffer) => {
+      if (seq !== this.activeVoiceSeq) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = options?.gain ?? (options?.cassette ? 0.92 : options?.distant ? 0.85 : 1.0);
+
+      const nodes: AudioNode[] = [source, gainNode];
+      let head: AudioNode = source;
+
+      if (options?.cassette) {
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 230;
+        hp.Q.value = 0.7;
+
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 3400;
+        lp.Q.value = 0.9;
+
+        const mid = ctx.createBiquadFilter();
+        mid.type = 'peaking';
+        mid.frequency.value = 1450;
+        mid.Q.value = 1.1;
+        mid.gain.value = 2.5;
+
+        head.connect(hp);
+        hp.connect(lp);
+        lp.connect(mid);
+        head = mid;
+        nodes.push(hp, lp, mid);
+      } else if (options?.distant) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 2400;
+        lp.Q.value = 0.6;
+        head.connect(lp);
+        head = lp;
+        nodes.push(lp);
+      }
+
+      head.connect(gainNode);
+      gainNode.connect(bus);
+
+      this.activeVoiceSource = source;
+      this.activeVoiceId = id;
+      this.activeVoiceNodes = nodes;
+
+      source.onended = () => {
+        if (this.activeVoiceSeq === seq) {
+          this.disconnectNodes(nodes);
+          this.activeVoiceSource = null;
+          this.activeVoiceId = null;
+          this.activeVoiceNodes = [];
+          options?.onEnded?.();
+        }
+      };
+
+      const startAt = ctx.currentTime + (options?.delaySec ?? 0);
+      source.start(Math.max(ctx.currentTime, startAt));
+    };
+
+    const cached = this.voiceBufferCache.get(id);
+    if (cached) {
+      startPlayback(cached);
+      return;
+    }
+
+    fetch(VOICE_CLIP_PATHS[id])
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((decoded) => {
+        this.voiceBufferCache.set(id, decoded);
+        startPlayback(decoded);
+      })
+      .catch((err) => {
+        console.warn(`Failed to load voice clip "${id}":`, err);
+      });
+  }
+
+  public stopVoice(onlyIfTape = false) {
+    if (
+      onlyIfTape &&
+      this.activeVoiceId !== 'grandma_tape_1998' &&
+      this.activeVoiceId !== 'grandma_rooftop_tape'
+    ) {
+      return;
+    }
+    this.activeVoiceSeq++;
+    const src = this.activeVoiceSource;
+    const nodes = this.activeVoiceNodes;
+    this.activeVoiceSource = null;
+    this.activeVoiceId = null;
+    this.activeVoiceNodes = [];
+    if (src) {
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {
+        // Already stopped
+      }
+    }
+    this.disconnectNodes(nodes);
+  }
+
+  private disconnectNodes(nodes: AudioNode[]) {
+    for (const node of nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Ignore already disconnected node
+      }
+    }
+  }
+
   public dispose() {
+    this.stopVoice();
+    this.voiceBufferCache.clear();
     this.manager.dispose();
   }
 }

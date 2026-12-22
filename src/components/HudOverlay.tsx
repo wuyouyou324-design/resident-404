@@ -24,12 +24,11 @@ const ZONE_CODE_MAP: Record<ZoneId, string> = {
 
 const KEY_LABELS: Record<string, string> = {
   key_402: '402室鑰匙',
-  key_water_tower: '水塔樓梯鑰匙',
-  key_rooftop: '頂樓鐵門鑰匙',
+  key_water_tower: '頂樓水塔鑰匙',
   key_404: '404黃銅鑰匙',
 };
 
-const KEY_ORDER = ['key_402', 'key_water_tower', 'key_rooftop', 'key_404'];
+const KEY_ORDER = ['key_402', 'key_water_tower', 'key_404'];
 const BATTERY_SEGMENTS = 6;
 
 export function HudOverlay({ hud, showTouchControls, onOpenJournal }: HudOverlayProps) {

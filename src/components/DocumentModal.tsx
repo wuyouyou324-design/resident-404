@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, FolderOpen, FileText } from 'lucide-react';
+import { X, FolderOpen, FileText, Volume2, Square } from 'lucide-react';
 import { STORY_DOCUMENTS, TOTAL_DOC_COUNT } from '../game/storyData';
 import type { StoryDocument } from '../game/types';
 
@@ -7,6 +7,8 @@ interface DocumentModalProps {
   activeDoc: StoryDocument | null;
   collectedIds: string[];
   onSelect: (id: string) => void;
+  onPlayTape?: (id: string) => void;
+  onStopTape?: () => void;
   onClose: () => void;
 }
 
@@ -25,6 +27,8 @@ export function DocumentModal({
   activeDoc,
   collectedIds,
   onSelect,
+  onPlayTape,
+  onStopTape,
   onClose,
 }: DocumentModalProps) {
   const [sealFailed, setSealFailed] = useState(false);
@@ -147,6 +151,31 @@ export function DocumentModal({
               <p className="text-xs text-[#665b48] mb-6 pb-4 border-b-2 border-[#9f9174]/55 tracking-wider">
                 {activeDoc.subtitle}
               </p>
+
+              {/* Optional cassette tape playback controls */}
+              {activeDoc.category === 'tape' && onPlayTape && onStopTape && (
+                <div className="mb-6 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 border border-[#8e7f62]/55 bg-[#2a241b]/90 text-[#efe6d0]">
+                  <span className="font-serif-tc text-xs tracking-[0.18em] text-[#d5bc84] mr-auto">
+                    舊式卡帶錄音
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onPlayTape(activeDoc.id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs tracking-[0.14em] bg-[#3b3428] hover:bg-[#4e4535] border border-[#c8b27d]/45 transition-colors cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-[#e8cb88]" />
+                    <span>播放錄音</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onStopTape}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs tracking-[0.14em] bg-[#211d16] hover:bg-[#332c22] border border-white/15 text-[#c9c0ad] transition-colors cursor-pointer"
+                  >
+                    <Square className="w-3 h-3" />
+                    <span>停止</span>
+                  </button>
+                </div>
+              )}
 
               {/* Ruled body text */}
               <div className="space-y-4 font-serif-tc text-[15px] leading-[1.95] text-[#262119] max-w-2xl">

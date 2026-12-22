@@ -255,6 +255,8 @@ export class ResidentGameEngine {
     this.scene.add(this.world.root);
     this.customGltfGroup.name = 'Custom_Blender_Assets';
     this.scene.add(this.customGltfGroup);
+    // Keep only the unified Water Tower / Rooftop key (on 4F shoe cabinet)
+    this.world.rooftopKeyMesh.visible = false;
 
     // Apply NG+ cycle state from localStorage right on boot
     try {
@@ -501,12 +503,34 @@ export class ResidentGameEngine {
   public selectDocument(docId: string) {
     if (this.docsCollected.has(docId)) {
       this.activeDocId = docId;
+      this.audio.stopVoice(true);
       this.audio.playPaperRustle();
       this.pushHud(true);
     }
   }
 
+  public playTapeDoc(docId: string) {
+    if (docId === 'doc_tape_1998') {
+      this.audio.playCassettePlay();
+      this.audio.playVoice('grandma_tape_1998', { cassette: true, delaySec: 0.45 });
+    } else if (docId === 'doc_rooftop_tape') {
+      this.audio.playCassettePlay();
+      this.audio.playVoice('grandma_rooftop_tape', {
+        cassette: true,
+        delaySec: 0.45,
+        onEnded: () => {
+          if (!this.disposed) this.audio.playTapeCutoff();
+        },
+      });
+    }
+  }
+
+  public stopTapeVoice() {
+    this.audio.stopVoice(true);
+  }
+
   public closeModal() {
+    this.audio.stopVoice(true);
     this.activeDocId = null;
     if (this.phase === 'reading' || this.phase === 'choice') {
       this.phase = 'playing';
@@ -657,6 +681,7 @@ export class ResidentGameEngine {
     this.keysCollected.clear();
     this.activeDocId = null;
     this.activeEndingId = null;
+    this.audio.stopVoice();
     this.playTimeSeconds = 0;
 
     try {
@@ -744,7 +769,7 @@ export class ResidentGameEngine {
     this.world.clockMesh.material = this.materials.clockMat;
     this.materials.clockMat.map = this.textures.clockNormalMap;
     this.materials.clockMat.needsUpdate = true;
-    this.world.rooftopKeyMesh.visible = true;
+    this.world.rooftopKeyMesh.visible = false;
     this.world.key404Mesh.visible = true;
     this.world.breakerLeverPivot.rotation.x = 0;
     this.world.breakerIndicatorMat.color.setHex(0x38d874);
@@ -861,8 +886,8 @@ export class ResidentGameEngine {
           : { label: '打開四樓走廊鐵門（401–403 室）', enabled: true };
       case 'key_water_tower':
         return this.keysCollected.has('key_water_tower')
-          ? { label: '已取得水塔樓梯鑰匙', enabled: false }
-          : { label: '拾取水塔樓梯鑰匙', enabled: true };
+          ? { label: '已取得頂樓水塔鑰匙', enabled: false }
+          : { label: '拾取頂樓水塔鑰匙', enabled: true };
       case 'door_water_tower':
         if (this.waterTowerLoopActive && this.zone === 'water_tower_stairs') {
           return { label: '推開出口門返回四樓', enabled: true };
@@ -873,8 +898,8 @@ export class ResidentGameEngine {
             : { label: '打開水塔樓梯門', enabled: true };
         }
         return this.keysCollected.has('key_water_tower')
-          ? { label: '用鑰匙解鎖水塔樓梯門', enabled: true }
-          : { label: '水塔樓梯入口（鎖定・需要水塔樓梯鑰匙）', enabled: true };
+          ? { label: '用鑰匙解鎖頂樓水塔門', enabled: true }
+          : { label: '頂樓水塔入口（鎖定・需要頂樓水塔鑰匙）', enabled: true };
       case 'wt_exit_up':
         return { label: '打開上方出口門', enabled: true };
       case 'wt_exit_down':
@@ -921,10 +946,11 @@ export class ResidentGameEngine {
           enabled: true,
         };
       case 'door_rooftop':
-        if (this.doorRooftopOpen) return { label: '頂樓鐵門（已開啟）', enabled: false };
-        return this.keysCollected.has('key_rooftop')
-          ? { label: '用鑰匙解開頂樓鐵門', enabled: true }
-          : { label: '需要頂樓鐵門鑰匙', enabled: false };
+        if (this.doorRooftopOpen) return { label: '頂樓水塔鐵門（已開啟）', enabled: false };
+        if (this.waterTowerLoopActive && !this.rooftopAscendedFromLoop4) {
+          return { label: '推開鐵門前往頂樓水塔', enabled: true };
+        }
+        return { label: '通往頂樓水塔（需要頂樓水塔鑰匙）', enabled: true };
       case 'doc_pudu_photo':
         return { label: '查看 1998 年中元普渡舊照片', enabled: true };
       case 'doc_talisman':
@@ -1030,33 +1056,38 @@ export class ResidentGameEngine {
         this.audio.playClick();
         this.chenTalkCount += 1;
         if (this.chapter === 'ch1') {
+          this.audio.playVoice('chen_ch1');
           this.showSubtitle(
             '林太太的孫子吧？402 鑰匙在信箱裡。整理完早點睡，這棟房子晚上安靜，別隨便替人開門。',
-            5.0,
+            12.8,
             '陳伯（管理員）',
           );
         } else if (this.chapter === 'ch2') {
+          this.audio.playVoice('chen_ch2');
           this.showSubtitle(
             '404？……你聽錯了吧。我們這棟只有到 403。普渡的事過去很久了，別一直往舊紙堆裡翻。',
-            5.4,
+            14.0,
             '陳伯（管理員）',
           );
         } else if (this.chapter === 'ch3') {
+          this.audio.playVoice('chen_ch3');
           this.showSubtitle(
             '你怎麼把水塔門打開了？……既然走進去，記得別在樓梯間停太久。',
-            5.2,
+            10.2,
             '陳伯（管理員）',
           );
         } else if (this.chapter === 'ch4') {
+          this.audio.playVoice('chen_ch4');
           this.showSubtitle(
             '你上去過水塔那裡了？……秀琴太太留的東西，我答應過她不再多說。你問我，我也只能講到這裡。',
-            5.8,
+            13.0,
             '陳伯（管理員）',
           );
         } else {
+          this.audio.playVoice('chen_ch5');
           this.showSubtitle(
             '……要是門已經打開了，想離開就去解除鐵捲門鎖栓吧。留在這裡，不會比較好。',
-            5.4,
+            10.5,
             '陳伯（管理員）',
           );
         }
@@ -1115,8 +1146,18 @@ export class ResidentGameEngine {
           this.keysCollected.add('key_water_tower');
           this.world.waterTowerKeyMesh.visible = false;
           this.audio.playClick();
-          this.showNotification('取得道具：水塔樓梯鑰匙');
-          this.showSubtitle('鞋櫃上放著一把舊鑰匙，標籤寫著「水塔梯間」。', 3.8, '林佑安');
+          if (!this.rooftopAscendedFromLoop4 && !this.waterTowerLoopActive) {
+            this.waterTowerLoopActive = true;
+            this.waterTowerLoopCount = 0;
+            this.setChapter('ch3');
+            this.audio.setAnomalyIntensity(Math.max(0.38, this.anomalyStage * 0.25));
+            this.applyWaterTowerLoopMutations(0);
+            this.showNotification('取得道具：頂樓水塔鑰匙（無限四樓已啟動）', 4.0);
+            this.showSubtitle('拿到頂樓水塔鑰匙的瞬間，整層樓安靜下來……不管往哪個方向走，似乎都會回到四樓。', 5.0, '林佑安');
+          } else {
+            this.showNotification('取得道具：頂樓水塔鑰匙');
+            this.showSubtitle('鞋櫃上放著一把舊鑰匙，標籤寫著「頂樓水塔」。', 3.8, '林佑安');
+          }
         }
         break;
       case 'door_water_tower':
@@ -1127,7 +1168,7 @@ export class ResidentGameEngine {
         if (!this.waterTowerUnlocked) {
           if (!this.keysCollected.has('key_water_tower')) {
             this.audio.playLockedRattle();
-            this.showSubtitle('水塔樓梯入口上鎖了，需要先找到「水塔樓梯鑰匙」。', 3.4, '林佑安');
+            this.showSubtitle('頂樓水塔入口上鎖了，需要先找到「頂樓水塔鑰匙」。', 3.4, '林佑安');
             break;
           }
           // Permanently unlock the Water Tower stairwell entrance
@@ -1217,7 +1258,7 @@ export class ResidentGameEngine {
         this.docsCollected.add('doc_tape_1998');
         this.activeDocId = 'doc_tape_1998';
         this.phase = 'reading';
-        this.audio.playCassettePlay();
+        this.playTapeDoc('doc_tape_1998');
         this.maybeTrigger217Knock();
         break;
       case 'doc_old_roster_grandma':
@@ -1288,13 +1329,21 @@ export class ResidentGameEngine {
         }
         break;
       case 'door_rooftop':
-        if (this.keysCollected.has('key_rooftop') && !this.doorRooftopOpen) {
+        if (this.waterTowerLoopActive && !this.rooftopAscendedFromLoop4) {
+          this.beginWaterTowerLoopReturn('main_stair');
+          break;
+        }
+        if (!this.rooftopAscendedFromLoop4) {
+          this.audio.playLockedRattle();
+          this.showSubtitle('頂樓水塔鐵門鎖住了，需要先找到四樓鞋櫃上的「頂樓水塔鑰匙」。', 3.8, '林佑安');
+          break;
+        }
+        if (!this.doorRooftopOpen) {
           this.doorRooftopOpen = true;
           this.doorRooftopTargetAngle = -Math.PI * 0.6;
           this.setColliderActive('col_door_rooftop', false);
           this.audio.playDoorCreak();
           this.showSubtitle('頂樓風很大，白鐵水塔下面有水滴聲。', 4.0, '林佑安');
-          if (this.chapter === 'ch2') this.setChapter('ch3');
         }
         break;
       case 'doc_pudu_photo':
@@ -1314,10 +1363,7 @@ export class ResidentGameEngine {
         this.docsCollected.add('doc_rooftop_tape');
         this.activeDocId = 'doc_rooftop_tape';
         this.phase = 'reading';
-        this.audio.playCassettePlay();
-        window.setTimeout(() => {
-          if (!this.disposed) this.audio.playTapeCutoff();
-        }, 1900);
+        this.playTapeDoc('doc_rooftop_tape');
         break;
       case 'doc_caretaker_log':
         this.docsCollected.add('doc_caretaker_log');
@@ -1643,7 +1689,7 @@ export class ResidentGameEngine {
       this.loop4BlackoutTimer += dt;
       if (!this.loop4VoicePlayed && this.loop4BlackoutTimer >= 1.95) {
         this.loop4VoicePlayed = true;
-        this.audio.playMuffledVoiceCue(true);
+        this.audio.playVoice('grandma_loop4', { distant: true });
         this.showSubtitle('「你終於上來了。」', 3.4, '林秀琴');
       }
       if (this.loop4BlackoutTimer >= 4.2) {
@@ -1703,20 +1749,6 @@ export class ResidentGameEngine {
       );
       if (spawned && (this.zone === 'corridor' || this.zone === 'room_402')) {
         this.audio.playSubtleWetStep((Math.random() - 0.5) * 0.55);
-      }
-      // On Loop 4, once blood footprints close in on the player (after seeing >= 3 batches of 2-3 prints),
-      // cut instantly to pure black (NO jump scare) -> water drips -> grandma voice -> Rooftop Shrine!
-      if (
-        this.waterTowerLoopActive &&
-        this.waterTowerLoopCount >= 4 &&
-        !this.rooftopAscendedFromLoop4 &&
-        this.zone === 'corridor'
-      ) {
-        const batches = this.footprints.getLoop4Batches();
-        const nearest = this.footprints.getNearestDistanceTo(this.playerX, this.playerZ);
-        if ((batches >= 3 && nearest <= 1.45) || batches >= 6) {
-          this.startLoop4BlackoutTransition();
-        }
       }
     }
 
@@ -1990,21 +2022,20 @@ export class ResidentGameEngine {
     this.zone = 'corridor';
     this.applyWaterTowerLoopMutations(this.waterTowerLoopCount);
 
-    // Scripted 4-loop narrative arc
+    // Scripted 4-loop narrative arc: 4th loop transitions directly to the Rooftop Water Tower (水塔樓)
     if (this.waterTowerLoopCount === 1) {
-      this.showSubtitle('……推開門，外面還是四樓。應該是我剛才走錯方向了。', 4.6, '林佑安');
+      this.showSubtitle('……推開門，外面還是四樓。應該是我剛才走錯方向了。（1／4）', 4.6, '林佑安');
     } else if (this.waterTowerLoopCount === 2) {
-      this.showSubtitle('換了方向走，還是回到四樓。牆上的公告跟門牌好像有一點不一樣……', 5.0, '林佑安');
+      this.showSubtitle('換了方向走，還是回到四樓。牆上的公告跟門牌好像有一點不一樣……（2／4）', 5.0, '林佑安');
     } else if (this.waterTowerLoopCount === 3) {
       this.bloodEventStarted = true;
       this.footprints.seedSparsePrints(3, this.playerX, this.playerZ);
       this.audio.playSubtleWetStep(0.15);
-      this.showSubtitle('燈光開始閃了……地上出現了幾個濕漉漉的腳印。', 5.0, '林佑安');
-    } else if (this.waterTowerLoopCount === 4 && !this.rooftopAscendedFromLoop4) {
+      this.showSubtitle('燈光開始閃了……地上出現了幾個濕漉漉的腳印。（3／4）', 5.0, '林佑安');
+    } else if (this.waterTowerLoopCount >= 4 && !this.rooftopAscendedFromLoop4) {
       this.bloodEventStarted = true;
-      this.footprints.setLoop4Chase(true);
-      this.audio.playSubtleWetStep(-0.15);
-      this.showSubtitle('門外的腳印正在變多……它們是朝著我這邊走過來的。', 5.2, '林佑安');
+      this.startLoop4BlackoutTransition();
+      return;
     } else {
       this.showSubtitle('這座樓梯沒有盡頭……每次推開門，都還是四樓。', 4.4, '林佑安');
     }
