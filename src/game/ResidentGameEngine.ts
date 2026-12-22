@@ -140,6 +140,7 @@ export class ResidentGameEngine {
   private wtDistantSoundTimer = 6.0;
   private bloodEventStarted = false;
   private knock217Played = false;
+  private pendingKnock217 = false;
   private checkedDoorAfterKnock = false;
   private phone402Ringing = false;
   private phone402Answered = false;
@@ -534,6 +535,10 @@ export class ResidentGameEngine {
     this.activeDocId = null;
     if (this.phase === 'reading' || this.phase === 'choice') {
       this.phase = 'playing';
+      if (this.pendingKnock217 && !this.knock217Played) {
+        this.pendingKnock217 = false;
+        this.fireKnock217Event();
+      }
       this.pushHud(true);
     }
   }
@@ -717,6 +722,7 @@ export class ResidentGameEngine {
     this.bloodEventStarted = false;
     this.footprints.reset();
     this.knock217Played = false;
+    this.pendingKnock217 = false;
     this.checkedDoorAfterKnock = false;
     this.phone402Ringing = false;
     this.phone402Answered = false;
@@ -988,7 +994,7 @@ export class ResidentGameEngine {
   }
 
   private maybeTrigger217Knock() {
-    if (this.knock217Played) return;
+    if (this.knock217Played || this.pendingKnock217) return;
     // Wait until player has inspected at least 2 clues in 402 so Chapter 1 feels unhurried
     const ch1In402 = [
       'doc_old_roster_grandma',
@@ -1000,9 +1006,24 @@ export class ResidentGameEngine {
     ].filter((k) => this.docsCollected.has(k)).length;
     if (ch1In402 < 2) return;
 
+    // Wait until the player closes the document/tape so the knock & blackout land in full view
+    if (this.phase === 'reading') {
+      this.pendingKnock217 = true;
+      return;
+    }
+
+    this.fireKnock217Event();
+  }
+
+  private fireKnock217Event() {
+    if (this.knock217Played) return;
     this.knock217Played = true;
     this.audio.playDoorKnock(0.45);
-    this.audio.playMuffledVoiceCue(false);
+    this.audio.playVoice('stranger_knock_217', {
+      muffledDoor: true,
+      pan: 0.45,
+      delaySec: 1.15,
+    });
     this.anomaly.triggerBlackout(0.95, () => {
       // Gently shut Door 402 during the blink so checking outside reliably plays the Ch.1 climax
       this.door402Open = false;
@@ -1014,7 +1035,7 @@ export class ResidentGameEngine {
         this.applyRosterMode('anomaly_404');
       }
     });
-    this.showSubtitle('「請問……這裡是 404 號嗎？」', 5.4, '門外的陌生聲音');
+    this.showSubtitle('「請問……這裡是 404 號嗎？」', 6.4, '門外的陌生聲音');
     this.showNotification('凌晨 02:17 — 去 402 門口查看');
   }
 

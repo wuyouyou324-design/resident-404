@@ -22,7 +22,7 @@ const audioAi = new GoogleGenAI({
 interface VoiceLine {
   id: string;
   filename: string;
-  speaker: 'grandma' | 'chen';
+  speaker: 'grandma' | 'chen' | 'stranger';
   voice: string;
   style: string;
   text: string;
@@ -103,6 +103,17 @@ const LINES: VoiceLine[] = [
     style:
       'Elderly Taiwanese grandmother in her mid 70s, speaking Traditional Mandarin in a very soft, warm yet eerie distant whisper emerging from darkness. Slow, gentle, deeply bittersweet relief.',
     text: '你終於上來了。',
+  },
+
+  // ===== 凌晨 02:17 門外的陌生男子 =====
+  {
+    id: 'stranger_knock_217',
+    filename: 'stranger_knock_217.wav',
+    speaker: 'stranger',
+    voice: 'Fenrir',
+    style:
+      'Adult Taiwanese man speaking Traditional Mandarin late at night through a closed apartment door. Quiet, eerily polite, strangely flat and unhurried, slightly hollow and unnatural cadence as if imitating how living people ask a question. A brief eerie pause after the opening word.',
+    text: '請問……這裡是 404 號嗎？',
   },
 ];
 

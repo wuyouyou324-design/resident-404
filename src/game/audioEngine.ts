@@ -24,7 +24,8 @@ export type VoiceClipId =
   | 'chen_ch5'
   | 'grandma_tape_1998'
   | 'grandma_rooftop_tape'
-  | 'grandma_loop4';
+  | 'grandma_loop4'
+  | 'stranger_knock_217';
 
 const VOICE_CLIP_PATHS: Record<VoiceClipId, string> = {
   chen_ch1: '/audio/chen_ch1.wav',
@@ -35,6 +36,7 @@ const VOICE_CLIP_PATHS: Record<VoiceClipId, string> = {
   grandma_tape_1998: '/audio/grandma_tape_1998.wav',
   grandma_rooftop_tape: '/audio/grandma_rooftop_tape.wav',
   grandma_loop4: '/audio/grandma_loop4.wav',
+  stranger_knock_217: '/audio/stranger_knock_217.wav',
 };
 
 /**
@@ -785,6 +787,8 @@ export class HorrorAudioEngine {
     options?: {
       cassette?: boolean;
       distant?: boolean;
+      muffledDoor?: boolean;
+      pan?: number;
       delaySec?: number;
       gain?: number;
       onEnded?: () => void;
@@ -802,7 +806,15 @@ export class HorrorAudioEngine {
       source.buffer = buffer;
 
       const gainNode = ctx.createGain();
-      gainNode.gain.value = options?.gain ?? (options?.cassette ? 0.92 : options?.distant ? 0.85 : 1.0);
+      gainNode.gain.value =
+        options?.gain ??
+        (options?.cassette
+          ? 0.92
+          : options?.muffledDoor
+            ? 0.95
+            : options?.distant
+              ? 0.85
+              : 1.0);
 
       const nodes: AudioNode[] = [source, gainNode];
       let head: AudioNode = source;
@@ -829,6 +841,22 @@ export class HorrorAudioEngine {
         lp.connect(mid);
         head = mid;
         nodes.push(hp, lp, mid);
+      } else if (options?.muffledDoor) {
+        // Sound passing through a closed wooden apartment door
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 140;
+        hp.Q.value = 0.6;
+
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 1150;
+        lp.Q.value = 0.85;
+
+        head.connect(hp);
+        hp.connect(lp);
+        head = lp;
+        nodes.push(hp, lp);
       } else if (options?.distant) {
         const lp = ctx.createBiquadFilter();
         lp.type = 'lowpass';
@@ -840,7 +868,16 @@ export class HorrorAudioEngine {
       }
 
       head.connect(gainNode);
-      gainNode.connect(bus);
+
+      if (typeof options?.pan === 'number' && typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, options.pan));
+        gainNode.connect(panner);
+        panner.connect(bus);
+        nodes.push(panner);
+      } else {
+        gainNode.connect(bus);
+      }
 
       this.activeVoiceSource = source;
       this.activeVoiceId = id;
