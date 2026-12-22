@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #090c0b;
+    color: #e6e2d8;
+    font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+.font-serif-tc {
+  font-family: 'Noto Serif TC', Georgia, serif;
+}
+
+.font-mono-tech {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle paper scrollbar for document reader */
+.doc-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.doc-scroll::-webkit-scrollbar-track {
+  background: rgba(30, 26, 20, 0.15);
+}
+.doc-scroll::-webkit-scrollbar-thumb {
+  background: rgba(80, 68, 52, 0.45);
+}

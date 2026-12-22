@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    background-color: #090c0b;
+    color: #e6e2d8;
+  }
+}
+
+.font-serif-tc {
+  font-family: 'Noto Serif TC', 'Noto Sans TC', Georgia, serif;
+}
+
+.font-mono-tech {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.doc-scroll::-webkit-scrollbar {
+  width: 7px;
+}
+
+.doc-scroll::-webkit-scrollbar-track {
+  background: rgba(58, 49, 36, 0.14);
+}
+
+.doc-scroll::-webkit-scrollbar-thumb {
+  background: rgba(74, 62, 46, 0.45);
+  border-radius: 3px;
+}
+
+.doc-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(74, 62, 46, 0.68);
+}
+
+/* Aged Taiwanese enameled plaque surface (solid rgba, zero backdrop-filter) */
+.plaque-surface {
+  background:
+    linear-gradient(155deg, rgba(24, 34, 30, 0.94) 0%, rgba(13, 19, 17, 0.95) 60%, rgba(9, 13, 12, 0.96) 100%);
+  border: 1px solid rgba(196, 178, 134, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 224, 194, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* Crimson anomaly booth surface */
+.dossier-crimson {
+  background:
+    linear-gradient(160deg, rgba(32, 17, 16, 0.96) 0%, rgba(19, 11, 11, 0.97) 55%, rgba(13, 7, 7, 0.98) 100%);
+  border: 1px solid rgba(196, 128, 112, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 186, 172, 0.1),
+    0 18px 50px rgba(0, 0, 0, 0.72);
+}
+
+/* Aged cream ruled archival paper */
+.paper-ruled {
+  background-color: #dfd6bc;
+  background-image:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 250, 232, 0.55) 0%, rgba(212, 196, 160, 0.18) 55%, rgba(168, 146, 108, 0.28) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      rgba(126, 108, 76, 0.18) 29px,
+      rgba(126, 108, 76, 0.18) 30px
+    );
+}
+
+/* Subtle dark CRT/film scanline veil (no animation, ultra light) */
+.film-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 252, 240, 0.018) 0px,
+    rgba(255, 252, 240, 0.018) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* Tactile brass-trimmed keycap */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0.125rem 0.4rem;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  line-height: 1.25;
+  color: #efe7cf;
+  background: linear-gradient(180deg, rgba(45, 52, 48, 0.96) 0%, rgba(21, 26, 24, 0.96) 100%);
+  border: 1px solid rgba(204, 184, 138, 0.36);
+  border-bottom-width: 2px;
+  border-bottom-color: rgba(132, 114, 78, 0.58);
+  border-radius: 3px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.42);
+}
+
+/* Corner brass rivet dot */
+.rivet {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #f0dda8 0%, #a88a4c 58%, #4d3e21 100%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
+}
+
+/* Styled analog range slider */
+.analog-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(90deg, rgba(196, 174, 124, 0.25) 0%, rgba(196, 174, 124, 0.48) 100%);
+  border: 1px solid rgba(196, 174, 124, 0.24);
+  border-radius: 2px;
+  outline: none;
+}
+
+.analog-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 18px;
+  background: linear-gradient(180deg, #eadbb0 0%, #b89a5c 100%);
+  border: 1px solid #3c3018;
+  border-radius: 2px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.analog-slider::-moz-range-thumb {
+  width: 14px;
+  height: 18px;
+  background: linear-gradient(180deg, #eadbb0 0%, #b89a5c 100%);
+  border: 1px solid #3c3018;
+  border-radius: 2px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
