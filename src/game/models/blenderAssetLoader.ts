@@ -9,7 +9,7 @@ function loadGlb(
   url: string,
   maxAnisotropy: number,
 ): Promise<THREE.Group | null> {
-  const aniso = Math.min(8, Math.max(1, maxAnisotropy));
+  const aniso = Math.min(4, Math.max(1, maxAnisotropy));
   return new Promise((resolve) => {
     loader.load(
       `${url}?${GLB_CACHE_VER}`,

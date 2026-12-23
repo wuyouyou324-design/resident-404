@@ -173,7 +173,12 @@ export class ResidentGameEngine {
   private footstepAccum = 0;
   private flashlightOn = true;
   private battery = 1.0;
-  private culledPointLights: Array<{ light: THREE.PointLight; worldY: number }> = [];
+  private culledPointLights: Array<{
+    light: THREE.PointLight;
+    worldY: number;
+    baseIntensity: number;
+    isFixture: boolean;
+  }> = [];
   private lastLightCullY = Number.NaN;
   private lastHudSignature = '';
 
@@ -276,7 +281,14 @@ export class ResidentGameEngine {
     this.applyRosterMode(this.ngPlusCycle ? 'ng_plus' : 'normal');
 
     // Load genuine Blender 4.2 exported GLB models asynchronously (graceful procedural fallback)
-    void applyBlenderAssets(this.world, maxAniso);
+    void applyBlenderAssets(this.world, maxAniso).then(() => {
+      if (this.disposed) return;
+      this.world.root.updateMatrixWorld(true);
+      this.trimSmallShadows(this.world.root);
+      if (!this.isSoftwareGl) {
+        this.renderer.compile(this.scene, this.camera);
+      }
+    });
 
     // Initial CRT off texture
     updateCrtStaticCanvas(this.textures.crtCanvas, this.textures.crtTexture, 'off', 0);
@@ -287,6 +299,7 @@ export class ResidentGameEngine {
       : createPostProcessPipeline(this.renderer, this.scene, this.camera, width, height);
 
     this.audio = new HorrorAudioEngine();
+    this.audio.startVoicePreload();
     this.anomaly = new AnomalySystem();
     this.audio.registerFixtures(this.world.fixtures);
     this.anomaly.onFixtureUpdate = (fixture, live) => {
@@ -1990,18 +2003,11 @@ export class ResidentGameEngine {
     this.syncCameraTransform();
   }
 
-  private collectCulledLightsAndTrimShadows() {
-    const tmp = new THREE.Vector3();
+  private trimSmallShadows(root: THREE.Object3D) {
     const box = new THREE.Box3();
     const size = new THREE.Vector3();
-    this.culledPointLights = [];
-    this.world.root.traverse((obj) => {
-      if ((obj as THREE.PointLight).isPointLight) {
-        const light = obj as THREE.PointLight;
-        if (light === this.world.tvGlowLight) return;
-        light.getWorldPosition(tmp);
-        this.culledPointLights.push({ light, worldY: tmp.y });
-      } else if ((obj as THREE.Mesh).isMesh) {
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         if (mesh.castShadow && mesh.geometry) {
           if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
@@ -2018,13 +2024,39 @@ export class ResidentGameEngine {
     });
   }
 
+  private collectCulledLightsAndTrimShadows() {
+    const tmp = new THREE.Vector3();
+    const fixtureLights = new Set<THREE.PointLight>(this.world.fixtures.map((f) => f.light));
+    this.culledPointLights = [];
+    this.world.root.traverse((obj) => {
+      if ((obj as THREE.PointLight).isPointLight) {
+        const light = obj as THREE.PointLight;
+        if (light === this.world.tvGlowLight) return;
+        light.getWorldPosition(tmp);
+        this.culledPointLights.push({
+          light,
+          worldY: tmp.y,
+          baseIntensity: light.intensity,
+          isFixture: fixtureLights.has(light),
+        });
+      }
+    });
+    this.trimSmallShadows(this.world.root);
+  }
+
   private updateLightCulling(refY: number) {
     if (Math.abs(refY - this.lastLightCullY) < 0.15) return;
     this.lastLightCullY = refY;
     const maxVerticalDist = 6.6;
     for (let i = 0; i < this.culledPointLights.length; i++) {
       const entry = this.culledPointLights[i];
-      entry.light.visible = Math.abs(entry.worldY - refY) <= maxVerticalDist;
+      const inRange = Math.abs(entry.worldY - refY) <= maxVerticalDist;
+      // Keep light.visible permanently true so Three.js never recompiles shaders across floors
+      if (entry.isFixture) {
+        entry.light.userData.culled = !inRange;
+      } else {
+        entry.light.intensity = inRange ? entry.baseIntensity : 0;
+      }
     }
   }
 

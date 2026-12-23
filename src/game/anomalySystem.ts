@@ -130,7 +130,8 @@ export class AnomalySystem {
       const blend = f.zone === 'floor_404' ? 0.58 : anomalyBlend;
       _tmpColor.copy(f.targetColor).lerp(f.anomalyColor, Math.max(0, Math.min(1, blend)));
       f.light.color.copy(_tmpColor);
-      f.light.intensity = f.baseIntensity * f.currentFactor;
+      const cullScale = f.light.userData.culled ? 0 : 1;
+      f.light.intensity = f.baseIntensity * f.currentFactor * cullScale;
       f.tubeMat.emissive.copy(_tmpColor);
       f.tubeMat.emissiveIntensity = 0.35 + f.currentFactor * 2.35;
 

@@ -39,6 +39,18 @@ const VOICE_CLIP_PATHS: Record<VoiceClipId, string> = {
   stranger_knock_217: '/audio/stranger_knock_217.wav',
 };
 
+const VOICE_PRELOAD_ORDER: VoiceClipId[] = [
+  'chen_ch1',
+  'stranger_knock_217',
+  'grandma_tape_1998',
+  'chen_ch2',
+  'chen_ch3',
+  'grandma_loop4',
+  'grandma_rooftop_tape',
+  'chen_ch4',
+  'chen_ch5',
+];
+
 /**
  * Facade over the centralized 3D Spatial `AudioManager`.
  *
@@ -52,6 +64,13 @@ export class HorrorAudioEngine {
 
   private readonly fixtureIds = new WeakMap<FluorescentFixture, number>();
   private readonly voiceBufferCache = new Map<VoiceClipId, AudioBuffer>();
+  private readonly rawVoiceCache = new Map<VoiceClipId, ArrayBuffer>();
+  private readonly rawFetchPromises = new Map<VoiceClipId, Promise<ArrayBuffer | null>>();
+  private readonly decodePromises = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
+  private preloadTimer: number | null = null;
+  private preloadStarted = false;
+  private preloadDisposed = false;
+  private decodeQueueRunning = false;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
   private activeVoiceId: VoiceClipId | null = null;
   private activeVoiceNodes: AudioNode[] = [];
@@ -67,6 +86,125 @@ export class HorrorAudioEngine {
     this.manager.unlock();
     this.manager.setCategoryVolume('master', this.volume);
     this.manager.setMuted(this.muted);
+    this.startVoicePreload();
+    this.scheduleDecodeQueue();
+  }
+
+  /** Begin staggered background fetching (and decoding once AudioContext exists) */
+  public startVoicePreload() {
+    if (this.preloadStarted || this.preloadDisposed) return;
+    this.preloadStarted = true;
+    this.runPreloadStep(0);
+  }
+
+  private runPreloadStep(index: number) {
+    if (this.preloadDisposed || index >= VOICE_PRELOAD_ORDER.length) return;
+    const id = VOICE_PRELOAD_ORDER[index];
+    this.fetchVoiceBytes(id)
+      .then(() => {
+        if (this.preloadDisposed) return;
+        this.scheduleDecodeQueue();
+        this.preloadTimer = window.setTimeout(() => this.runPreloadStep(index + 1), 160);
+      })
+      .catch(() => {
+        if (this.preloadDisposed) return;
+        this.preloadTimer = window.setTimeout(() => this.runPreloadStep(index + 1), 240);
+      });
+  }
+
+  private fetchVoiceBytes(id: VoiceClipId): Promise<ArrayBuffer | null> {
+    if (this.voiceBufferCache.has(id)) return Promise.resolve(null);
+    const raw = this.rawVoiceCache.get(id);
+    if (raw) return Promise.resolve(raw);
+    const inflight = this.rawFetchPromises.get(id);
+    if (inflight) return inflight;
+
+    const p = fetch(VOICE_CLIP_PATHS[id])
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        this.rawFetchPromises.delete(id);
+        if (!this.preloadDisposed && !this.voiceBufferCache.has(id)) {
+          this.rawVoiceCache.set(id, arr);
+        }
+        return arr;
+      })
+      .catch((err) => {
+        this.rawFetchPromises.delete(id);
+        console.warn(`Failed to preload voice clip "${id}":`, err);
+        return null;
+      });
+    this.rawFetchPromises.set(id, p);
+    return p;
+  }
+
+  private decodeVoice(id: VoiceClipId, ctx: AudioContext): Promise<AudioBuffer | null> {
+    const cached = this.voiceBufferCache.get(id);
+    if (cached) return Promise.resolve(cached);
+    const inflight = this.decodePromises.get(id);
+    if (inflight) return inflight;
+
+    const p = this.fetchVoiceBytes(id)
+      .then((bytes) => {
+        if (!bytes || this.preloadDisposed) return null;
+        // Take ownership before decodeAudioData detaches the ArrayBuffer
+        this.rawVoiceCache.delete(id);
+        return ctx.decodeAudioData(bytes);
+      })
+      .then((decoded) => {
+        this.decodePromises.delete(id);
+        if (decoded && !this.preloadDisposed) {
+          this.voiceBufferCache.set(id, decoded);
+        }
+        return decoded;
+      })
+      .catch((err) => {
+        this.decodePromises.delete(id);
+        console.warn(`Failed to decode voice clip "${id}":`, err);
+        return null;
+      });
+    this.decodePromises.set(id, p);
+    return p;
+  }
+
+  private scheduleDecodeQueue() {
+    if (this.decodeQueueRunning || this.preloadDisposed) return;
+    const ctx = this.manager.getContext();
+    if (!ctx) return;
+
+    const nextId = VOICE_PRELOAD_ORDER.find(
+      (id) => this.rawVoiceCache.has(id) && !this.voiceBufferCache.has(id) && !this.decodePromises.has(id),
+    );
+    if (!nextId) return;
+
+    this.decodeQueueRunning = true;
+    const runOne = () => {
+      if (this.preloadDisposed) {
+        this.decodeQueueRunning = false;
+        return;
+      }
+      const liveCtx = this.manager.getContext();
+      if (!liveCtx) {
+        this.decodeQueueRunning = false;
+        return;
+      }
+      this.decodeVoice(nextId, liveCtx).finally(() => {
+        this.decodeQueueRunning = false;
+        if (!this.preloadDisposed) {
+          window.setTimeout(() => this.scheduleDecodeQueue(), 90);
+        }
+      });
+    };
+
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(runOne, { timeout: 600 });
+    } else {
+      window.setTimeout(runOne, 80);
+    }
   }
 
   public setVolume(vol: number, muted: boolean) {
@@ -246,25 +384,32 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     this.playClick();
 
-    const bufferSize = Math.floor(ctx.sampleRate * 1.4);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      const env = Math.min(1, i / 4000) * Math.min(1, (bufferSize - i) / 8000);
-      data[i] = (Math.random() * 2 - 1) * 0.35 * env;
-    }
+    const shared = this.manager.getSharedNoiseBuffer();
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    if (shared) {
+      noise.buffer = shared;
+    } else {
+      const bufferSize = Math.floor(ctx.sampleRate * 1.4);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * 0.35;
+      }
+      noise.buffer = buffer;
+    }
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = 1400;
     filter.Q.value = 0.8;
     const g = ctx.createGain();
-    g.gain.value = 0.08;
+    g.gain.setValueAtTime(0.001, now + 0.05);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.14);
+    g.gain.setValueAtTime(0.032, now + 1.2);
+    g.gain.linearRampToValueAtTime(0.001, now + 1.45);
     noise.connect(filter);
     filter.connect(g);
     g.connect(bus);
-    noise.start(now + 0.05);
+    noise.start(now + 0.05, Math.random() * 0.4, 1.4);
 
     const warble = ctx.createOscillator();
     const wg = ctx.createGain();
@@ -903,19 +1048,9 @@ export class HorrorAudioEngine {
       return;
     }
 
-    fetch(VOICE_CLIP_PATHS[id])
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
-      })
-      .then((arr) => ctx.decodeAudioData(arr))
-      .then((decoded) => {
-        this.voiceBufferCache.set(id, decoded);
-        startPlayback(decoded);
-      })
-      .catch((err) => {
-        console.warn(`Failed to load voice clip "${id}":`, err);
-      });
+    this.decodeVoice(id, ctx).then((decoded) => {
+      if (decoded) startPlayback(decoded);
+    });
   }
 
   public stopVoice(onlyIfTape = false) {
@@ -954,8 +1089,16 @@ export class HorrorAudioEngine {
   }
 
   public dispose() {
+    this.preloadDisposed = true;
+    if (this.preloadTimer !== null) {
+      window.clearTimeout(this.preloadTimer);
+      this.preloadTimer = null;
+    }
     this.stopVoice();
     this.voiceBufferCache.clear();
+    this.rawVoiceCache.clear();
+    this.rawFetchPromises.clear();
+    this.decodePromises.clear();
     this.manager.dispose();
   }
 }
